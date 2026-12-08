@@ -1,0 +1,41 @@
+cat > install-gocd.sh << 'EOF'
+#!/bin/bash
+set -euo pipefail
+
+echo "1. Installing prerequisites..."
+apt-get update
+apt-get install -y curl git gnupg ca-certificates
+
+echo "2. Adding GoCD repository..."
+install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.gocd.org/GOCD-GPG-KEY.asc \
+  | gpg --dearmor --yes -o /etc/apt/keyrings/gocd.gpg
+chmod a+r /etc/apt/keyrings/gocd.gpg
+echo "deb [signed-by=/etc/apt/keyrings/gocd.gpg] https://download.gocd.org /" \
+  > /etc/apt/sources.list.d/gocd.list
+
+echo "3. Installing GoCD server and agent..."
+apt-get update
+apt-get install -y --install-recommends go-server go-agent
+
+echo "4. Starting in background..."
+systemctl enable go-server go-agent
+service go-server restart
+service go-agent restart
+
+echo "5. Waiting for server (up to 5 minutes)..."
+for i in $(seq 1 60); do
+  if curl -fs http://localhost:8153/go/api/v1/health >/dev/null; then
+    echo "GoCD server is running in background."
+    service go-agent status || true
+    echo "Open: http://YOUR-EC2-PUBLIC-IP:8153/go"
+    exit 0
+  fi
+  sleep 5
+done
+
+echo "Server not up yet. Check: tail -n 50 /var/log/go-server/*.log"
+exit 1
+EOF
+
+bash install-gocd.sh
